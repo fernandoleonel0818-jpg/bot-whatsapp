@@ -27,30 +27,38 @@ router.get("/", (req: Request, res: Response) => {
     res.status(403).send("Solicitud inválida");
   }
 });
-router.post("/",verificarFirmaMeta, async (req: Request, res: Response) => {
+router.post("/", verificarFirmaMeta, async (req: Request, res: Response) => {
   const mensaje = extraerMensajeEntrante(req.body);
   if (!mensaje) {
     console.log("No se pudo extraer un mensaje válido del payload entrante");
     res.status(200).json({ recibido: true, ignorado: true });
     return;
   }
-const esMensajeNuevo = await intentarRegistrarMensaje(mensaje.mensajeId);
-if(!esMensajeNuevo){
-  console.log(`Mensaje duplicado ignorado: ${mensaje.mensajeId}`);
-  res.status(200).json({recibido: true, duplicado:true});
-  return;
-}
-  
+
+  console.log(`Mensaje entrante de ${mensaje.de}: "${mensaje.texto}"`);
+
+  let registrado = false;
   try {
+    const esMensajeNuevo = await intentarRegistrarMensaje(mensaje.mensajeId);
+    if (!esMensajeNuevo) {
+      console.log(`Mensaje duplicado ignorado: ${mensaje.mensajeId}`);
+      res.status(200).json({ recibido: true, duplicado: true });
+      return;
+    }
+    registrado = true;
+
     const textoRespuesta = await generarRespuestaBot(mensaje.de, mensaje.texto);
     const envioExterno = await enviarMensajeExterno(mensaje.de, textoRespuesta);
+    console.log("Respuesta enviada:", { envioExterno });
     res.status(200).json({
       recibido: true,
       respuesta: textoRespuesta,
       enviado: envioExterno,
     });
   } catch (error) {
-    await liberarMensaje(mensaje.mensajeId);
+    if (registrado) {
+      await liberarMensaje(mensaje.mensajeId);
+    }
     console.error("Error al procesar el mensaje:", error);
     res.status(200).json({ recibido: true, procesado: false });
   }

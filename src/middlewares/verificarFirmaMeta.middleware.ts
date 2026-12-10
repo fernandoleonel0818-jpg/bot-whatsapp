@@ -25,6 +25,10 @@ export const verificarFirmaMeta = (
     !firmaRecibida.startsWith("sha256=") ||
     !req.rawBody
   ) {
+    console.error("Webhook rechazado (401): firma ausente o rawBody faltante", {
+      tieneFirma: Boolean(firmaRecibida),
+      tieneRawBody: Boolean(req.rawBody),
+    });
     res.status(401).json({ error: "Firma de Meta ausente o invalida" });
     return;
   }
@@ -40,6 +44,9 @@ export const verificarFirmaMeta = (
     bufferRecibido.length !== bufferEsperado.length ||
     !crypto.timingSafeEqual(bufferEsperado, bufferRecibido)
   ) {
+    console.error(
+      "Webhook rechazado (401): firma HMAC inválida (revisá META_APP_SECRET en Render)",
+    );
     res.status(401).json({ error: "Firma de Meta invalida" });
     return;
   }

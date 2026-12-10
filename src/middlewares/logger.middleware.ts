@@ -1,6 +1,15 @@
-import {type Request , type Response , type NextFunction } from "express";
+import type { Request, Response, NextFunction } from "express";
 
-export const loggerMiddleware = (req: Request, _res: Response, next: NextFunction) => {
-    console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
-    next();
+export const loggerMiddleware = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+  res.on("finish", () => {
+    console.log(
+      `[${new Date().toISOString()}] ${req.method} ${req.url} -> ${res.statusCode}`,
+    );
+  });
+  next();
 };
