@@ -4,9 +4,11 @@ import { type ResultadoEnvio } from "../types/mensaje.types.js";
 function esperar(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
 interface RespuestaMetaApi {
   messages?: Array<{ id?: string }>;
 }
+
 export const simularEnvioWhatsapp = async (
   telefono: string,
   mensaje: string,
@@ -27,6 +29,7 @@ export const enviarMensajeExterno = async (
   mensaje: string,
 ): Promise<ResultadoEnvio> => {
   console.log(`Enviando mensaje a ${telefono} con contenido: "${mensaje}"`);
+
   const payloadMeta = {
     messaging_product: "whatsapp",
     to: telefono,
@@ -37,7 +40,7 @@ export const enviarMensajeExterno = async (
     },
   };
 
-  if (env.WHATSAPP_MODO !== "meta") {
+  if (env.WHATSAPP_MODO.trim() !== "meta") {
     console.log("[WHATSAPP MOCK] payload listo para Meta", payloadMeta);
     return {
       enviado: true,
@@ -46,32 +49,32 @@ export const enviarMensajeExterno = async (
       fecha: new Date().toISOString(),
     };
   }
-  if (env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) {
-    console.log("[WHATSAPP MOCK] Payload listo para Meta", payloadMeta);
-    return {
-      enviado: true,
-      modo: "mock",
-      idExterno: `mock-${Date.now()}`,
-      fecha: new Date().toISOString(),
-    };
+
+  const token = env.WHATSAPP_TOKEN.trim();
+  const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID.trim();
+
+  if (!token || !phoneNumberId) {
+    throw new Error(
+      "Faltan WHATSAPP_TOKEN o WHATSAPP_PHONE_NUMBER_ID en las variables de entorno",
+    );
   }
-  if (!env.WEBHOOK_VERIFY_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) {
-    throw new Error("Faltan WHATSAPP_TOKEN o WHATSAPP_PHONE_NUMBER_ID en .env");
-  }
-  const url = `https://graph.facebook.com/v22.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
-  const response = await fetch("https://jsonplaceholder.typicode.com/posts", {
+
+  const url = `https://graph.facebook.com/v25.0/${phoneNumberId}/messages`;
+  const response = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: "Bearer token-de-ejemplo",
+      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(payloadMeta),
     signal: AbortSignal.timeout(8000),
   });
+
   if (!response.ok) {
     const detalleError = await response.text();
     throw new Error(`Error de Meta API (${response.status}): ${detalleError}`);
   }
+
   const data = (await response.json()) as RespuestaMetaApi;
   return {
     enviado: true,
