@@ -9,6 +9,13 @@ interface RespuestaMetaApi {
   messages?: Array<{ id?: string }>;
 }
 
+function normalizarTelefonoMeta(telefono: string): string {
+  if (telefono.startsWith("549")) {
+    return telefono.replace(/^549/, "54");
+  }
+  return telefono;
+}
+
 export const simularEnvioWhatsapp = async (
   telefono: string,
   mensaje: string,
@@ -28,11 +35,14 @@ export const enviarMensajeExterno = async (
   telefono: string,
   mensaje: string,
 ): Promise<ResultadoEnvio> => {
-  console.log(`Enviando mensaje a ${telefono} con contenido: "${mensaje}"`);
+  const telefonoDestino = normalizarTelefonoMeta(telefono);
+  console.log(
+    `Enviando mensaje a ${telefonoDestino} (entrante: ${telefono}) con contenido: "${mensaje}"`,
+  );
 
   const payloadMeta = {
     messaging_product: "whatsapp",
-    to: telefono,
+    to: telefonoDestino,
     type: "text",
     text: {
       preview_url: false,
