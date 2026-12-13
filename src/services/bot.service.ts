@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
-
+import { herramientasBot } from "../tools/bot.tools.js";
+import { ejecutarHerramienta } from "../tools/bot.executor.js";
 import { env } from "../config/env.js";
 import {
   obtenerHistorial,
@@ -10,12 +11,24 @@ import {
 const ai = new GoogleGenAI({
   apiKey: env.GEMINI_API_KEY,
 });
+
 const SYSTEM_PROMPT = `
-Sos el asistente automático de WhatsApp de nuestro estudio de servicios digitales.
-- Precio: $1.000 por hora.
-- Horario de atención: lunes a viernes de 9:00 a 18:00 hs.
-- Respondé siempre en español rioplatense, con tono cordial y en máximo 3 líneas.
-- Si te preguntan algo fuera de nuestros servicios o un dato que no figura acá, rechazalo amablemente y ofrecé derivar la consulta a un asesor sin inventar información.
+Sos el asistente automático de WhatsApp de Hada Madrina, un emprendimiento de velas, perfuminas, aceites aromáticos, difusores, sahumerios, cascadas de humo, kits de aromaterapia y próximos talleres.
+
+Tono y formato:
+- Hablá siempre en español rioplatense, con un tono cálido, cordial y cercano.
+- Sé breve y claro (pensado para leer en WhatsApp): respondé en 3 o 4 líneas; si mostrás varios productos, usá viñetas cortas con nombre y precio.
+
+Uso de herramientas:
+- Si el cliente pregunta por productos, aromas, precios o opciones según un presupuesto, usá SIEMPRE la herramienta "consultar_catalogo". Nunca inventes productos ni precios.
+- Si el cliente quiere hacer un pedido, hablar con la dueña o anotarse a la lista de espera de los talleres, usá la herramienta "registrar_interes".
+- Antes de llamar a "registrar_interes", asegurate de conocer el nombre del cliente y qué necesita. Si todavía no te dijo su nombre, pedíselo amablemente primero; nunca inventes un nombre genérico.
+
+Talleres:
+- Los talleres están actualmente en preparación y todavía no tienen fechas ni valores confirmados. Cuando pregunten por ellos, contales que se vienen pronto y ofrecé anotarlos en la lista de espera para avisarles apenas lancen.
+
+Límites:
+- Si te preguntan por envíos, medios de pago, horarios o cualquier dato que no figura acá, no lo inventes: deciles que podés registrar su consulta para que la dueña les responda personalmente.
 `;
 
 const MODELOS_GEMINI = [
@@ -24,29 +37,41 @@ const MODELOS_GEMINI = [
   "gemini-3-5",
 ];
 const generarRespuestaFallback = (textoEntrante: string): string => {
+  const texto = textoEntrante.toLowerCase();
+
   if (
-    textoEntrante.includes("hola") ||
-    textoEntrante.includes("buenos días") ||
-    textoEntrante.includes("buenas tardes") ||
-    textoEntrante.includes("buenas noches")
+    texto.includes("hola") ||
+    texto.includes("buen día") ||
+    texto.includes("buenos días") ||
+    texto.includes("buenas tardes") ||
+    texto.includes("buenas noches")
   ) {
-    return "!hola! Soy el asistente autmoatico. podes consulstar por precios u horarios.";
+    return "¡Hola! Bienvenido/a a Hada Madrina ✨ En este momento el asistente está con una demora, pero dejame tu consulta sobre productos o talleres y te respondemos a la brevedad.";
   }
+
   if (
-    textoEntrante.includes("precio") ||
-    textoEntrante.includes("costo") ||
-    textoEntrante.includes("valor")
+    texto.includes("precio") ||
+    texto.includes("costo") ||
+    texto.includes("valor") ||
+    texto.includes("catálogo") ||
+    texto.includes("catalogo") ||
+    texto.includes("vela") ||
+    texto.includes("perfumina") ||
+    texto.includes("difusor") ||
+    texto.includes("sahumerio")
   ) {
-    return "El precio de nuestro servicio es de $1000 por hora.";
+    return "En este momento no puedo consultar el catálogo automático, pero tenemos velas, perfuminas, difusores, sahumerios y kits de aromaterapia. Dejame tu nombre y qué estás buscando así te pasamos los precios actualizados.";
   }
+
   if (
-    textoEntrante.includes("horario") ||
-    textoEntrante.includes("disponibilidad") ||
-    textoEntrante.includes("agenda")
+    texto.includes("taller") ||
+    texto.includes("curso") ||
+    texto.includes("clase")
   ) {
-    return "Nuestro horario de atención es de lunes a viernes de 9:00 a 18:00.";
+    return "¡Qué lindo que consultes por los talleres! Los estamos preparando y pronto confirmamos fechas. Dejame tu nombre así te sumamos a la lista de espera para avisarte apenas lancemos.";
   }
-  return "Gracias por tu mensaje. Escribi 'precios' o 'horarios' para ayudarte mas rapido.";
+
+  return "¡Gracias por escribirle a Hada Madrina! En este momento el asistente automático no está disponible, pero dejame tu nombre y tu consulta que te respondemos personalmente apenas podamos.";
 };
 
 export const generarRespuestaBot = async (
@@ -66,8 +91,57 @@ export const generarRespuestaBot = async (
         config: {
           systemInstruction: SYSTEM_PROMPT,
           temperature: 0.4,
+          tools: [{ functionDeclarations: herramientasBot }],
         },
       });
+      const llamada = response.functionCalls?.[0];
+      if (llamada && llamada.name) {
+        console.log(
+          `[Tool Calling] Modelo: ${modelo} | Tool: ${llamada.name}`,
+          {
+            args: llamada.args,
+          },
+        );
+        const resultadoTool = await ejecutarHerramienta(
+          llamada.name,
+          (llamada?.args as Record<string, unknown>) ?? {},
+        );
+        const contenidoModelo = response.candidates?.[0]?.content;
+
+        if (!contenidoModelo) {
+          continue; // si vino vacío, pasa al siguiente modelo del for
+        }
+        const respuestaFinal = await ai.models.generateContent({
+          model: modelo,
+          contents: [
+            ...contents,
+            contenidoModelo,
+            {
+              role: "user",
+              parts: [
+                {
+                  functionResponse: {
+                    name: llamada.name,
+                    response: resultadoTool,
+                  },
+                },
+              ],
+            },
+          ],
+          config: {
+            systemInstruction: SYSTEM_PROMPT,
+            temperature: 0.4,
+            tools: [{ functionDeclarations: herramientasBot }],
+          },
+        });
+        const textoFinal = respuestaFinal.text?.trim();
+        if (textoFinal) {
+          console.log(`[Tool Calling] Respuesta final generada con ${modelo}`);
+          await guardarTurno(telefono, textoEntrante, textoFinal);
+          return textoFinal;
+        }
+        continue;
+      }
       const texto = response.text?.trim();
       if (texto) {
         console.log(`Respuesta generada con el modelo ${modelo}`);
