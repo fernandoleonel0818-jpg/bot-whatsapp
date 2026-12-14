@@ -107,7 +107,8 @@ export const generarRespuestaBot = async (
         );
         const resultadoTool = await ejecutarHerramienta(
           llamada.name,
-          (llamada?.args as Record<string, unknown>) ?? {},
+          (llamada.args as Record<string, unknown>) ?? {},
+          { telefono },
         );
         const contenidoModelo = response.candidates?.[0]?.content;
 

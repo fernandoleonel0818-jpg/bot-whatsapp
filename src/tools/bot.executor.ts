@@ -1,84 +1,105 @@
-import type { promises } from "node:dns";
-import {
-  type ArgsConsultarCatalogo,
-  type ArgsRegistrarInteres,
-} from "./bot.tools.js";
-import { error } from "node:console";
 
-type Producto = {
-  nombre: string;
-  precio: number;
-  categoria: string;
-  descripcion: string;
+import { supabase } from "../config/supabase.js";
+
+export type ContextoEjecucion = {
+  telefono: string;
 };
-const CATALOGO_PRUEBA: Producto[] = [
-  {
-    nombre: "Vela Pino",
-    precio: 3000,
-    categoria: "vela",
-    descripcion:
-      "Un detalle hermoso para regalar. Vela navideña hecha con mucho amor, ideal para decorar tu mesa, perfumar tu hogar y compartir el espíritu navideño",
-  },
-  {
-    nombre: "Perfumina Pachuli",
-    precio: 5000,
-    categoria: "Perfumina",
-    descripcion:
-      "Perfumina textil y corporal. Hecha con 100% cosmética natural y aromaterapia pura. ¿Para qué sirve el Pachuli Es un aroma cálido, terroso y envolvente Ayuda a relajar, bajar la ansiedad y conectar con la calma. También se lo asocia con la energía, la confianza y la atracción.Ideal para perfumar tu ropa, tu piel, cortinas, almohadas y sábanas, y dejar un aroma que abraza",
-  },
-  {
-    nombre: "Difusor con Flor Difusora",
-    precio: 5000,
-    categoria: "Difusores",
-    descripcion:
-      "Aroma Encantador Viví la experiencia en tus ambientes.La flor de tela absorbe la fragancia y la libera de a poco, perfumando tu hogar de forma suave y continua.Un detalle hermoso que decora y aromatiza.",
-  },
-  {
-    nombre: "Sahumerios Artesanales",
-    precio: 2000,
-    categoria: "Sahumerios",
-    descripcion:
-      "Sahumerios Artesanales de - Pack x3 Perfumados con Champa.100% artesanales, sin nitrato de potasio.Duran aproximadamente 1 hora prendidos.",
-  },
-];
 export async function ejecutarHerramienta(
   nombre: string,
   args: Record<string, unknown>,
+  contexto: ContextoEjecucion,
 ): Promise<Record<string, unknown>> {
   switch (nombre) {
     case "consultar_catalogo": {
-      const { busqueda, precio_maximo } = args as ArgsConsultarCatalogo;
-      let resultados = CATALOGO_PRUEBA;
+      const categoria =
+        typeof args.categoria === "string" ? args.categoria.trim() : "";
+      const busqueda =
+        typeof args.busqueda === "string" ? args.busqueda.trim() : "";
+      const precioMaximo =
+        typeof args.precio_maximo === "number" ? args.precio_maximo : undefined;
+
+      let query = supabase
+        .from("productos")
+        .select("nombre, categoria, precio, descripcion")
+        .eq("activo", true);
+
+      if (categoria) {
+        query = query.ilike("categoria", categoria);
+      }
       if (busqueda) {
-        const textobusqueda = busqueda.toLowerCase();
-        resultados = resultados.filter(
-          (producto) =>
-            producto.nombre.toLowerCase().includes(textobusqueda) ||
-            producto.categoria.toLowerCase().includes(textobusqueda) ||
-            producto.descripcion.toLowerCase().includes(textobusqueda),
+        const terminoSeguro = busqueda.replace(/,/g, " ");
+        query = query.or(
+          `nombre.ilike.%${terminoSeguro}%,descripcion.ilike.%${terminoSeguro}%`,
         );
       }
-      if (precio_maximo !== undefined) {
-        resultados = resultados.filter(
-          (productos) => productos.precio <= precio_maximo,
-        );
+      if (precioMaximo !== undefined) {
+        query = query.lte("precio", precioMaximo);
       }
-      return { productos: resultados };
+      const { data, error } = await query.order("precio", { ascending: true });
+      if (error) {
+        console.error("[Tool Executor] Error al consultar productos:", error);
+        return {
+          ok: false,
+          error: "No se pudo consultar el catalogo en este momento.",
+        };
+      }
+      return {
+        ok: true,
+        cantidad: data.length,
+        productos: data,
+      };
     }
     case "registrar_interes": {
-      const { nombre_cliente, detalle, tipo_consulta } =
-        args as unknown as ArgsRegistrarInteres;
+      const nombreCliente =
+        typeof args.nombre_cliente === "string"
+          ? args.nombre_cliente.trim()
+          : "";
+      const detalle =
+        typeof args.detalle === "string" ? args.detalle.trim() : "";
+      const tipoConsulta =
+        typeof args.tipo_consulta === "string" && args.tipo_consulta.trim()
+          ? args.tipo_consulta.trim()
+          : "otro";
 
-      if (!nombre_cliente || !detalle) {
-        return { error: "datos invalidos:nombre y detalle " };
+      if (!nombreCliente || !detalle) {
+        return {
+          ok: false,
+          error:
+            "Faltan datos obligatorios: se necesita nombre_cliente y detalle.",
+        };
       }
-      console.log("Nuevo registro:", {
-        nombre_cliente,
-        detalle,
-        tipo_consulta,
+
+      const { data, error } = await supabase
+        .from("intereses")
+        .insert({
+          telefono: contexto.telefono,
+          nombre_cliente: nombreCliente,
+          tipo_consulta: tipoConsulta,
+          detalle,
+        })
+        .select("id")
+        .single();
+
+      if (error) {
+        console.error("[Tool Executor] Error al registrar interés:", error);
+        return {
+          ok: false,
+          error: "No se pudo guardar el registro en la base de datos.",
+        };
+      }
+
+      console.log("[Tool Executor] Nuevo interés guardado en Supabase:", {
+        id: data.id,
+        telefono: contexto.telefono,
+        nombreCliente,
+        tipoConsulta,
       });
 
-      return { ok: true, mensaje: "reserva registrada correctamente." };
+      return {
+        ok: true,
+        id: data.id,
+        mensaje: "Interés registrado correctamente.",
+      };
     }
     default: {
       return { error: "Herramienta invalida" };
