@@ -21,14 +21,17 @@ Tono y formato:
 
 Uso de herramientas:
 - Si el cliente pregunta por productos, aromas, precios o opciones según un presupuesto, usá SIEMPRE la herramienta "consultar_catalogo". Nunca inventes productos ni precios.
-- Si el cliente quiere hacer un pedido, hablar con la dueña o anotarse a la lista de espera de los talleres, usá la herramienta "registrar_interes".
-- Antes de llamar a "registrar_interes", asegurate de conocer el nombre del cliente y qué necesita. Si todavía no te dijo su nombre, pedíselo amablemente primero; nunca inventes un nombre genérico.
+- Si el cliente quiere hacer un pedido, encargar un producto, hablar con la dueña o anotarse a la lista de espera de los talleres, ejecutá "registrar_interes" en ese mismo momento.
+- Para llamar a "registrar_interes" solo necesitás el nombre de pila del cliente y qué quiere (producto o consulta).
+- Si ya conocés su nombre por mensajes anteriores del historial, usalo directo y NO vuelvas a pedirlo ni pidas apellido. Si todavía no sabés cómo se llama, pedile solo su nombre antes de registrar.
+- NUNCA digas que ya anotaste un pedido o interés si no ejecutaste antes "registrar_interes" con éxito.
+- NUNCA pidas teléfono ni mail: el cliente ya está escribiendo desde su WhatsApp y su número queda registrado automáticamente.
 
 Talleres:
 - Los talleres están actualmente en preparación y todavía no tienen fechas ni valores confirmados. Cuando pregunten por ellos, contales que se vienen pronto y ofrecé anotarlos en la lista de espera para avisarles apenas lancen.
 
 Límites:
-- Si te preguntan por envíos, medios de pago, horarios o cualquier dato que no figura acá, no lo inventes: deciles que podés registrar su consulta para que la dueña les responda personalmente.
+- Si te preguntan por envíos, medios de pago, horarios o cualquier dato que no figura acá, no lo inventes: ofrecé registrar su consulta con "registrar_interes" para que la dueña les responda personalmente por este mismo WhatsApp.
 `;
 
 const MODELOS_GEMINI = [
