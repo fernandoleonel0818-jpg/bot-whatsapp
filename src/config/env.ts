@@ -11,4 +11,7 @@ export const env = {
     META_APP_SECRET: process.env.META_APP_SECRET ?? "",
     SUPABASE_URL: process.env.SUPABASE_URL ?? "",
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
+    RESEND_API_KEY: process.env.RESEND_API_KEY ?? "",
+    EMAIL_DUENA: process.env.EMAIL_DUENA ?? "",
+    EMAIL_REMITENTE: process.env.EMAIL_REMINENTE ?? "",
 };

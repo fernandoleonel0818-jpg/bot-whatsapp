@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI , type Content } from "@google/genai";
 import { herramientasBot } from "../tools/bot.tools.js";
 import { ejecutarHerramienta } from "../tools/bot.executor.js";
 import { env } from "../config/env.js";
@@ -33,6 +33,8 @@ Talleres:
 Límites:
 - Si te preguntan por envíos, medios de pago, horarios o cualquier dato que no figura acá, no lo inventes: ofrecé registrar su consulta con "registrar_interes" para que la dueña les responda personalmente por este mismo WhatsApp.
 `;
+
+const MAX_PASOS_TOOL = 4;
 
 const MODELOS_GEMINI = [
   "gemini-3.5-flash-lite",
@@ -87,78 +89,77 @@ export const generarRespuestaBot = async (
     { role: "user", parts: [{ text: textoEntrante }] },
   ];
   for (const modelo of MODELOS_GEMINI) {
-    try {
-      const response = await ai.models.generateContent({
-        model: modelo,
-        contents: contents,
-        config: {
-          systemInstruction: SYSTEM_PROMPT,
-          temperature: 0.4,
-          tools: [{ functionDeclarations: herramientasBot }],
-        },
-      });
-      const llamadas = response.functionCalls;
-      if (llamadas && llamadas.length > 0) {
-        const respuestasTools = [];
+   try {
+  const mensajesTurno: Content[] = [...contents];
 
-        for (const llamada of llamadas) {
-          if (!llamada.name) continue;
+  for (let paso = 0; paso < MAX_PASOS_TOOL; paso++) {
+    const response = await ai.models.generateContent({
+      model: modelo,
+      contents: mensajesTurno,
+      config: {
+        systemInstruction: SYSTEM_PROMPT,
+        temperature: 0.4,
+        tools: [{ functionDeclarations: herramientasBot }],
+      },
+    });
 
-          console.log(
-            `[Tool Calling] Modelo: ${modelo} | Tool: ${llamada.name}`,
-            { args: llamada.args },
-          );
+    const llamadas = response.functionCalls;
 
-          const resultadoTool = await ejecutarHerramienta(
-            llamada.name,
-            (llamada.args as Record<string, unknown>) ?? {},
-            { telefono },
-          );
+    if (llamadas && llamadas.length > 0) {
+      const contenidoModelo = response.candidates?.[0]?.content;
+      if (!contenidoModelo) {
+        break;
+      }
 
-          respuestasTools.push({
-            functionResponse: {
-              name: llamada.name,
-              response: resultadoTool,
-            },
-          });
-        }
+      const respuestasTools = [];
 
-        const contenidoModelo = response.candidates?.[0]?.content;
-        if (!contenidoModelo || respuestasTools.length === 0) {
-          continue;
-        }
+      for (const llamada of llamadas) {
+        if (!llamada.name) continue;
 
-        const respuestaFinal = await ai.models.generateContent({
-          model: modelo,
-          contents: [
-            ...contents,
-            contenidoModelo,
-            {
-              role: "user",
-              parts: respuestasTools,
-            },
-          ],
-          config: {
-            systemInstruction: SYSTEM_PROMPT,
-            temperature: 0.4,
-            tools: [{ functionDeclarations: herramientasBot }],
+        console.log(
+          `[Tool Calling] Paso ${paso + 1} | Modelo: ${modelo} | Tool: ${llamada.name}`,
+          { args: llamada.args },
+        );
+
+        const resultadoTool = await ejecutarHerramienta(
+          llamada.name,
+          (llamada.args as Record<string, unknown>) ?? {},
+          { telefono },
+        );
+
+        respuestasTools.push({
+          functionResponse: {
+            name: llamada.name,
+            response: resultadoTool,
           },
         });
+      }
 
-        const textoFinal = respuestaFinal.text?.trim();
-        if (textoFinal) {
-          console.log(`[Tool Calling] Respuesta final generada con ${modelo}`);
-          await guardarTurno(telefono, textoEntrante, textoFinal);
-          return textoFinal;
-        }
-        continue;
+      if (respuestasTools.length === 0) {
+        break;
       }
-      const texto = response.text?.trim();
-      if (texto) {
-        console.log(`Respuesta generada con el modelo ${modelo}`);
-        await guardarTurno(telefono, textoEntrante, texto);
-        return texto;
-      }
+
+      mensajesTurno.push(contenidoModelo, {
+        role: "user",
+        parts: respuestasTools,
+      });
+
+      continue;
+    }
+
+    const texto = response.text?.trim();
+    if (texto) {
+      console.log(
+        paso > 0
+          ? `[Tool Calling] Respuesta final generada con ${modelo} en ${paso + 1} pasos`
+          : `Respuesta generada con el modelo ${modelo}`,
+      );
+      await guardarTurno(telefono, textoEntrante, texto);
+      return texto;
+    }
+
+    break;
+  }
     } catch (error) {
       console.error(
         `Error al generar respuesta con el modelo ${modelo}:`,
