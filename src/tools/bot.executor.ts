@@ -4,6 +4,12 @@ import { supabase } from "../config/supabase.js";
 export type ContextoEjecucion = {
   telefono: string;
 };
+  const normalizarTexto = (texto: string): string =>
+          texto
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase()
+            .trim();
 export async function ejecutarHerramienta(
   nombre: string,
   args: Record<string, unknown>,
@@ -11,44 +17,54 @@ export async function ejecutarHerramienta(
 ): Promise<Record<string, unknown>> {
   switch (nombre) {
     case "consultar_catalogo": {
-      const categoria =
-        typeof args.categoria === "string" ? args.categoria.trim() : "";
-      const busqueda =
-        typeof args.busqueda === "string" ? args.busqueda.trim() : "";
-      const precioMaximo =
-        typeof args.precio_maximo === "number" ? args.precio_maximo : undefined;
+  const categoria =
+    typeof args.categoria === "string" ? normalizarTexto(args.categoria) : "";
+  const busqueda =
+    typeof args.busqueda === "string" ? normalizarTexto(args.busqueda) : "";
+  const precioMaximo =
+    typeof args.precio_maximo === "number" ? args.precio_maximo : undefined;
 
-      let query = supabase
-        .from("productos")
-        .select("nombre, categoria, precio, descripcion")
-        .eq("activo", true);
+  let query = supabase
+    .from("productos")
+    .select("nombre, categoria, precio, descripcion")
+    .eq("activo", true);
 
-      if (categoria) {
-        query = query.ilike("categoria", categoria);
-      }
-      if (busqueda) {
-        const terminoSeguro = busqueda.replace(/,/g, " ");
-        query = query.or(
-          `nombre.ilike.%${terminoSeguro}%,descripcion.ilike.%${terminoSeguro}%`,
-        );
-      }
-      if (precioMaximo !== undefined) {
-        query = query.lte("precio", precioMaximo);
-      }
-      const { data, error } = await query.order("precio", { ascending: true });
-      if (error) {
-        console.error("[Tool Executor] Error al consultar productos:", error);
-        return {
-          ok: false,
-          error: "No se pudo consultar el catalogo en este momento.",
-        };
-      }
-      return {
-        ok: true,
-        cantidad: data.length,
-        productos: data,
-      };
+  if (precioMaximo !== undefined) {
+    query = query.lte("precio", precioMaximo);
+  }
+
+  const { data, error } = await query.order("precio", { ascending: true });
+
+  if (error) {
+    console.error("[Tool Executor] Error al consultar productos:", error);
+    return {
+      ok: false,
+      error: "No se pudo consultar el catálogo en este momento.",
+    };
+  }
+
+  const productosFiltrados = data.filter((producto) => {
+    const nombreNorm = normalizarTexto(producto.nombre);
+    const descNorm = normalizarTexto(producto.descripcion);
+    const catNorm = normalizarTexto(producto.categoria);
+
+    if (categoria && !catNorm.includes(categoria) && !categoria.includes(catNorm)) {
+      return false;
     }
+
+    if (busqueda && !nombreNorm.includes(busqueda) && !descNorm.includes(busqueda)) {
+      return false;
+    }
+
+    return true;
+  });
+
+  return {
+    ok: true,
+    cantidad: productosFiltrados.length,
+    productos: productosFiltrados,
+  };
+}
     case "registrar_interes": {
       const nombreCliente =
         typeof args.nombre_cliente === "string"

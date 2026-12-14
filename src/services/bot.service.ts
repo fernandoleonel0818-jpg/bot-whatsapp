@@ -97,24 +97,37 @@ export const generarRespuestaBot = async (
           tools: [{ functionDeclarations: herramientasBot }],
         },
       });
-      const llamada = response.functionCalls?.[0];
-      if (llamada && llamada.name) {
-        console.log(
-          `[Tool Calling] Modelo: ${modelo} | Tool: ${llamada.name}`,
-          {
-            args: llamada.args,
-          },
-        );
-        const resultadoTool = await ejecutarHerramienta(
-          llamada.name,
-          (llamada.args as Record<string, unknown>) ?? {},
-          { telefono },
-        );
-        const contenidoModelo = response.candidates?.[0]?.content;
+      const llamadas = response.functionCalls;
+      if (llamadas && llamadas.length > 0) {
+        const respuestasTools = [];
 
-        if (!contenidoModelo) {
-          continue; // si vino vacío, pasa al siguiente modelo del for
+        for (const llamada of llamadas) {
+          if (!llamada.name) continue;
+
+          console.log(
+            `[Tool Calling] Modelo: ${modelo} | Tool: ${llamada.name}`,
+            { args: llamada.args },
+          );
+
+          const resultadoTool = await ejecutarHerramienta(
+            llamada.name,
+            (llamada.args as Record<string, unknown>) ?? {},
+            { telefono },
+          );
+
+          respuestasTools.push({
+            functionResponse: {
+              name: llamada.name,
+              response: resultadoTool,
+            },
+          });
         }
+
+        const contenidoModelo = response.candidates?.[0]?.content;
+        if (!contenidoModelo || respuestasTools.length === 0) {
+          continue;
+        }
+
         const respuestaFinal = await ai.models.generateContent({
           model: modelo,
           contents: [
@@ -122,14 +135,7 @@ export const generarRespuestaBot = async (
             contenidoModelo,
             {
               role: "user",
-              parts: [
-                {
-                  functionResponse: {
-                    name: llamada.name,
-                    response: resultadoTool,
-                  },
-                },
-              ],
+              parts: respuestasTools,
             },
           ],
           config: {
@@ -138,6 +144,7 @@ export const generarRespuestaBot = async (
             tools: [{ functionDeclarations: herramientasBot }],
           },
         });
+
         const textoFinal = respuestaFinal.text?.trim();
         if (textoFinal) {
           console.log(`[Tool Calling] Respuesta final generada con ${modelo}`);
